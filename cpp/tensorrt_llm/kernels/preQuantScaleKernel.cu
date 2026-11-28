@@ -53,11 +53,23 @@ __global__ void apply_per_channel_scale(T_out* smoothed_act, T_in const* act, T_
         return;
     if (num_valid_tokens_ptr && (row_offset * kProcessRows >= *num_valid_tokens_ptr))
         return;
+    // The last block may cover fewer than kProcessRows rows: stop at rows (and at *num_valid_tokens_ptr).
+    int64_t row_limit = rows;
+    if (num_valid_tokens_ptr && *num_valid_tokens_ptr < row_limit)
+    {
+        row_limit = *num_valid_tokens_ptr;
+    }
+    int64_t const rows_left = row_limit - static_cast<int64_t>(row_offset) * kProcessRows;
+    int const block_rows = rows_left < kProcessRows ? static_cast<int>(rows_left) : kProcessRows;
     act += row_offset * kProcessRows * cols;
     smoothed_act += row_offset * kProcessRows * cols;
 #pragma unroll
     for (int i = 0; i < kProcessRows; ++i)
     {
+        if (i >= block_rows)
+        {
+            break;
+        }
         *reinterpret_cast<AccessType*>(act_vec) = reinterpret_cast<AccessType const*>(act + i * cols)[col_offset];
         int expert = 0;
         if (expert_first_token_offset != nullptr)
